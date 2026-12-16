@@ -1,0 +1,10 @@
+.env
+state.json
+state.json.tmp
+__pycache__/
+*.pyc
+state.json.*
+*.db
+*.db-wal
+*.db-shm
+*.corrupt*
