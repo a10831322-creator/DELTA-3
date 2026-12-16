@@ -207,10 +207,16 @@ class Market:
                 return await r.json(content_type=None)
 
     async def bingx(self, path, params=None):
-        j = await self._get(self.cfg.bingx_url + path, params)
-        if j.get("code") != 0:
-            raise RuntimeError(f"BingX {j.get('code')}: {j.get('msg')}")
-        return j.get("data")
+        for intento in range(3):
+            j = await self._get(self.cfg.bingx_url + path, params)
+            if j.get("code") == 0:
+                return j.get("data")
+            if j.get("code") != 100410 or intento == 2:
+                break
+            # Demasiadas peticiones (llega con HTTP 200): frenar todas las de BingX y repetir.
+            log.warning("BingX pide frenar (100410): reintento %d", intento + 1)
+            self._lim[False].pause(2.0 + 3.0 * intento)
+        raise RuntimeError(f"BingX {j.get('code')}: {j.get('msg')}")
 
     async def load_contracts(self):
         data = await self.bingx("/openApi/swap/v2/quote/contracts")
