@@ -15,8 +15,8 @@ from config import TF_MS, Config
 from market import Market, now_ms
 from math_edge import edge_text, extra_filters, size_factor
 from state_db import State
-from strategy import (atr_pct, breakeven_stop, entry_side, exit_by_delta, features,
-                      mtf_ok, stop_crossed, trailing_stop, trend_ok)
+from strategy import (atr_pct, breakeven_stop, cost_in_r, entry_side, exit_by_delta, features,
+                      mtf_ok, stop_crossed, tp_price, tp_reached, trailing_stop, trend_ok)
 from telegram import Telegram
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -71,8 +71,12 @@ class Bot:
             if (b.t >= max(pos.get("be_t", 0), pos.get("mv_t", 0))   # no juzgar mechas anteriores al cambio
                     and stop_crossed(pos["side"], b.h if pos["side"] == "SHORT" else b.l, pos["stop"])):
                 await self.close(sym, pos["stop"], "STOP", bar_t=b.t)
+            elif pos.get("tp") and tp_reached(pos["side"], b.l if pos["side"] == "SHORT" else b.h, pos["tp"]):
+                await self.close(sym, pos["tp"], "TP", bar_t=b.t)
             elif f and exit_by_delta(pos["side"], bars, i, f):
                 await self.close(sym, b.c, "SALIR", f, bar_t=b.t)
+            elif cfg.max_hold_bars and (b.t - pos["bar"]) // self.tf >= cfg.max_hold_bars:
+                await self.close(sym, b.c, "TIEMPO", f, bar_t=b.t)
             elif cfg.trailing_r:
                 await self.trail(sym, pos, bars, i)
             return None
@@ -89,6 +93,11 @@ class Bot:
         if not cfg.stop_min_pct <= dist <= cfg.stop_max_pct:
             log.info("%s %s descartada: stop a %.2f%%", sym, side, dist)
             return None
+        if cfg.cost_max_r:
+            coste = cost_in_r(dist, cfg.fee_pct, cfg.slippage_pct)
+            if coste > cfg.cost_max_r:
+                log.info("%s %s descartada: costes %.2fR (máx %.2fR)", sym, side, coste, cfg.cost_max_r)
+                return None
         if not mtf_ok(side, bars, i, self.tf / 60_000, cfg):
             log.info("%s %s descartada: 5m/15m no confirman", sym, side)
             return None
@@ -154,16 +163,21 @@ class Bot:
                         order = f"⚠️ Orden fallida: {html.escape(str(e))}"
                         if getattr(e, "exposed", False):     # puede haber posición: vigilarla
                             entry, real = price, True
+            risk = abs(stop - entry)
+            tp = round(tp_price(side, entry, risk, cfg.tp_r), decimals) if cfg.tp_r and risk > 0 else None
             self.state.open[sym] = {"side": side, "entry": entry, "stop": stop, "bar": bar.t, "real": real,
-                                    "risk": abs(stop - entry)}
+                                    "risk": risk, "tp": tp}
             self.state.count_signal()
             self.state.save()
         dist = abs(stop - entry) / entry * 100
+        coste = cost_in_r(dist, cfg.fee_pct, cfg.slippage_pct)
+        tp_line = f"Objetivo: <code>{fmt(tp)}</code> ({cfg.tp_r:g}R)\n" if tp else ""
         icon = "🔴" if side == "SHORT" else "🟢"
         cvd = "" if f.cvd is None else f"\nCVD {cfg.params.cvd_len}: {f.cvd:+,.0f}"
         await self.tg.send(
             f"{icon} <b>{side} {html.escape(sym)}</b> · {cfg.tf}\n"
-            f"Entrada: <code>{fmt(entry)}</code>\nStop: <code>{fmt(stop)}</code> ({dist:.2f}%)\n"
+            f"Entrada: <code>{fmt(entry)}</code>\nStop: <code>{fmt(stop)}</code> ({dist:.2f}%)\n{tp_line}"
+            f"Coste estimado: {coste:.2f}R\n"
             f"Delta: {f.dpct:+.0f}% · Volumen x{f.vol_ratio:.1f}{cvd}\n"
             f"Dato: {'Binance' if self.market.uses_binance(sym) else 'BingX'}\n{order}")
 
@@ -197,7 +211,7 @@ class Bot:
             last = bar_t if bar_t is not None else now_ms() // self.tf * self.tf
             self.blocked[sym] = last + (self.cfg.cooldown_bars * self.tf if reason == "STOP" else 0)
             self.state.save()
-        icon = {"STOP": "🟤 STOP", "SALIR": "🔵 SALIR"}.get(reason, "⚪ " + reason)
+        icon = {"STOP": "🟤 STOP", "SALIR": "🔵 SALIR", "TP": "🟢 OBJETIVO", "TIEMPO": "⏱ TIEMPO"}.get(reason, "⚪ " + reason)
         delta = f"\nDelta: {f.dpct:+.0f}%" if f else ""
         await self.tg.send(
             f"<b>{icon} {side} {html.escape(sym)}</b>\n"
@@ -286,6 +300,9 @@ class Bot:
             if stop_crossed(pos["side"], price, pos["stop"]):
                 await self.close(sym, price, "STOP")
                 continue
+            elif pos.get("tp") and tp_reached(pos["side"], price, pos["tp"]):
+                await self.close(sym, price, "TP")
+                continue
             elif live is not None and pos["real"] and (sym, pos["side"]) not in live:
                 cerca = abs(price - pos["stop"]) / pos["stop"] < 0.003
                 await self.close(sym, pos["stop"] if cerca else price,
@@ -373,7 +390,7 @@ class Bot:
             prices = {}
         lines = []
         for s, p in items:
-            line = f"• {p['side']} {s} @ {fmt(p['entry'])} · stop {fmt(p['stop'])}{' (orden)' if p['real'] else ''}"
+            line = f"• {p['side']} {s} @ {fmt(p['entry'])} · stop {fmt(p['stop'])}{' (orden)' if p['real'] else ''}{f" · TP {fmt(p['tp'])}" if p.get('tp') else ''}"
             if s in prices and p.get("risk"):
                 move = p["entry"] - prices[s] if p["side"] == "SHORT" else prices[s] - p["entry"]
                 line += f" · {move / p['risk']:+.2f}R"
@@ -426,7 +443,7 @@ class Bot:
                 log.warning("No se actualizó la lista de monedas: %s", e)
 
     # ───────── Comandos ─────────
-    async def command(self, cmd):
+    async def command(self, cmd, args=()):
         if cmd == "/estado":
             cov = self.market.coverage
             extra = f"\nCobertura trades BingX: {statistics.median(cov) * 100:.0f}%" if cov else ""
@@ -455,21 +472,27 @@ class Bot:
             self.state.save()
             await self.tg.send("▶️ Entradas reanudadas.")
         elif cmd == "/backtest":
-            if not self.backtest_running:
+            # /backtest [días] [monedas]
+            nums = [int(a) for a in args[:2] if a.isdecimal()]
+            days = min(max(nums[0], 1), 90) if nums else 14
+            count = min(max(nums[1], 1), 30) if len(nums) > 1 else 5
+            if self.backtest_running:
+                await self.tg.send("Ya hay un backtest en marcha.")
+            else:
                 self.backtest_running = True
-                asyncio.create_task(self.run_backtest())
+                asyncio.create_task(self.run_backtest(days, count))
         else:
-            await self.tg.send("Comandos: /estado /pos /stats /pausa /reanudar /backtest")
+            await self.tg.send("Comandos: /estado /pos /stats /pausa /reanudar /backtest [días] [monedas]")
 
-    async def run_backtest(self):
+    async def run_backtest(self, days=14, count=5):
         try:
             # El histórico viene de Binance: solo sirven las monedas que existen allí.
-            syms = [s.replace("-", "") for s in self.symbols if self.market.uses_binance(s)][:5]
+            syms = [s.replace("-", "") for s in self.symbols if self.market.uses_binance(s)][:count]
             if not syms:
                 await self.tg.send("Backtest no disponible: Binance no es accesible desde este servidor.")
                 return
-            await self.tg.send("⏳ Backtest de 14 días en marcha (tarda unos minutos)…")
-            text = await asyncio.to_thread(backtest.run, self.cfg, syms, 14, (self.cfg.tf,))
+            await self.tg.send(f"⏳ Backtest de {days} días y {len(syms)} monedas en marcha (puede tardar varios minutos)…")
+            text = await asyncio.to_thread(backtest.run, self.cfg, syms, days, (self.cfg.tf,))
             await self.tg.send(f"<pre>{html.escape(text)}</pre>")
         except Exception as e:  # noqa: BLE001
             await self.tg.send(f"Backtest fallido: {html.escape(str(e))}")
@@ -481,6 +504,8 @@ def extras_text(cfg):
     on = [name for name, active in (
         (f"R:R≥{cfg.rr_min:g}", cfg.rr_min), ("divergencia", cfg.divergence), ("BTC", cfg.btc_filter),
         ("ADX", cfg.adx_filter), ("sin Asia", cfg.block_asia), ("trailing", cfg.trailing_r),
+        (f"BE {cfg.breakeven_r:g}R", cfg.breakeven_r), (f"TP {cfg.tp_r:g}R", cfg.tp_r),
+        (f"coste≤{cfg.cost_max_r:g}R", cfg.cost_max_r), (f"tiempo {cfg.max_hold_bars} velas", cfg.max_hold_bars),
         ("tamaño adaptativo", cfg.adaptive_size)) if active]
     return ", ".join(on) or "ninguna"
 

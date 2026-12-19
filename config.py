@@ -34,7 +34,7 @@ class Config:
     symbols: str = field(default_factory=lambda: _s("SYMBOLS", "ALL").upper())
     top_n: int = field(default_factory=lambda: _i("TOP_N", 20))
     max_symbols: int = field(default_factory=lambda: _i("MAX_MONEDAS", 0))          # 0 = sin tope
-    min_vol_usdt: float = field(default_factory=lambda: _f("VOL_MIN_USDT", 0.0))    # volumen 24h mínimo
+    min_vol_usdt: float = field(default_factory=lambda: _f("VOL_MIN_USDT", 10_000_000.0))    # volumen 24h mínimo
     max_signals: int = field(default_factory=lambda: _i("MAX_SENALES_VELA", 0))     # 0 = sin tope
     refresh_h: float = field(default_factory=lambda: _f("REFRESCO_MONEDAS_H", 1.0))
     ws_chunk: int = field(default_factory=lambda: _i("WS_POR_CONEXION", 100))
@@ -57,11 +57,14 @@ class Config:
 
     max_spread_pct: float = field(default_factory=lambda: _f("SPREAD_MAX_PCT", 0.15))   # 0 = sin filtro
     atr_min_pct: float = field(default_factory=lambda: _f("ATR_MIN_PCT", 0.0))
-    breakeven_r: float = field(default_factory=lambda: _f("BREAKEVEN_R", 0.0))          # 0 = desactivado
+    breakeven_r: float = field(default_factory=lambda: _f("BREAKEVEN_R", 1.0))          # 0 = desactivado
     cooldown_bars: int = field(default_factory=lambda: _i("ENFRIAMIENTO_VELAS", 0))     # tras un stop
     max_day_signals: int = field(default_factory=lambda: _i("MAX_SENALES_DIA", 0))
     loss_counts_signals: bool = field(default_factory=lambda: _b("LIMITE_INCLUYE_SENALES", False))
     slippage_pct: float = field(default_factory=lambda: _f("DESLIZAMIENTO_PCT", 0.02))
+    cost_max_r: float = field(default_factory=lambda: _f("COSTE_MAX_R", 0.25))          # 0 = sin filtro
+    tp_r: float = field(default_factory=lambda: _f("TP_R", 0.0))                        # 0 = sin objetivo
+    max_hold_bars: int = field(default_factory=lambda: _i("MAX_VELAS_POSICION", 0))     # 0 = sin límite
 
     mtf_min: int = field(default_factory=lambda: _i("MTF_MARCOS", 2))        # 0 = sin confirmación
     mtf_thr3: float = field(default_factory=lambda: _f("MTF_DELTA_3M", 10.0))
@@ -123,5 +126,9 @@ class Config:
             err.append("TRAILING_ATR debe ser positivo")
         if self.edge_min_trades < 20:
             err.append("MIN_OPERACIONES_VENTAJA debe ser al menos 20")
+        if min(self.tp_r, self.cost_max_r, self.breakeven_r) < 0 or self.max_hold_bars < 0:
+            err.append("TP_R, COSTE_MAX_R, BREAKEVEN_R y MAX_VELAS_POSICION no pueden ser negativos")
+        if self.tp_r and self.breakeven_r and self.tp_r <= self.breakeven_r:
+            err.append("TP_R debe ser mayor que BREAKEVEN_R (o pon uno de los dos a 0)")
         if err:
             raise SystemExit("CONFIGURACIÓN INCORRECTA:\n- " + "\n- ".join(err))

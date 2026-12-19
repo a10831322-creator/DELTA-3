@@ -57,7 +57,8 @@ class Telegram:
                         continue
                     text = (msg.get("text") or "").strip()
                     if text.startswith("/"):
-                        await handler(text.split()[0].split("@")[0].lower())
+                        cmd, *args = text.split()
+                        await handler(cmd.split("@")[0].lower(), args)
                 primero = False
                 await asyncio.sleep(1)
             except asyncio.CancelledError:

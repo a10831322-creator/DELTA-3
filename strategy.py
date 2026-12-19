@@ -197,3 +197,22 @@ def trailing_stop(side, price, bars, i, atr_mult=1.5, period=14):
            for k in range(i - period + 1, i + 1)]
     dist = atr_mult * sum(trs) / period
     return price - dist if side == "LONG" else price + dist
+
+
+def cost_pct(fee_pct, slip_pct):
+    """Coste de ida y vuelta en % del precio (comisión + deslizamiento, entrada y salida)."""
+    return 2 * (fee_pct + slip_pct)
+
+
+def cost_in_r(dist_pct, fee_pct, slip_pct):
+    """Cuánto de cada R se va en costes si el stop está a dist_pct. Stop corto = coste enorme."""
+    return cost_pct(fee_pct, slip_pct) / dist_pct if dist_pct > 0 else float("inf")
+
+
+def tp_price(side, entry, risk, tp_r):
+    return entry - tp_r * risk if side == "SHORT" else entry + tp_r * risk
+
+
+def tp_reached(side, price, tp):
+    """SHORT: el mínimo toca el objetivo. LONG: el máximo."""
+    return price <= tp if side == "SHORT" else price >= tp

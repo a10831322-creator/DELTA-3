@@ -46,6 +46,37 @@ Añadido (se puede quitar): filtro EMA50 de 15m y stop entre 0.25% y 3%.
 La entrada se evalúa al cierre de la vela. El STOP se avisa en cuanto el precio lo cruza
 (tu indicador espera al cierre).
 
+## Análisis del backtest y cambios de esta versión
+Backtest de 14 días en 5m (5 monedas): 39 ops sin filtro (-0.34R de media), 12 con filtro (-0.19R),
+y +0.03R con break-even. **12 operaciones no demuestran nada** (el IC95 de la media es enorme):
+ni el -0.19R es una condena ni el +0.03R una ventaja.
+
+Lo que sí se desprende del código y de esos números:
+- **Los costes se comen el R.** Ida y vuelta = 2 × (0.05% comisión + 0.02% deslizamiento) = 0.14%.
+  Con un stop al 0.25% son 0.56R por operación; al 0.5%, 0.28R. Antes de saber si la señal
+  acierta, ya parte con esa pérdida.
+- **No había objetivo.** Las ganadoras solo salían por "SALIR" (raro) y se devolvían: lo único que
+  mejoraba era proteger beneficio (break-even, trailing).
+- **El backtest usaba monedas grandes; el bot vigilaba todas** (con spreads y deslizamiento mucho
+  peores que el 0.02% modelado).
+
+Cambios (todo medible con `/backtest` y `optimize.py`):
+| Cambio | Variable | Por defecto |
+|---|---|---|
+| Rechaza entradas cuyo coste ida y vuelta supere X veces el riesgo | `COSTE_MAX_R` | 0.25 (≈ stop ≥ 0.56%) |
+| Break-even a +1R activado | `BREAKEVEN_R` | 1 |
+| Objetivo de beneficio (cierra a mercado al tocarlo) | `TP_R` | 0 (apagado) |
+| Salida por tiempo | `MAX_VELAS_POSICION` | 0 (apagado) |
+| Solo monedas con volumen 24h suficiente | `VOL_MIN_USDT` | 10 000 000 |
+
+Además: el backtest compara dirección short/long/both y salidas (BE, TP 1.5R/2R, tiempo), reparte
+por moneda y es mucho más rápido; `optimize.py` ajusta en un tramo y prueba en otro; `bot.db` ya
+no se da por corrupta si solo estaba bloqueada; `broker.open` hace una consulta menos.
+
+**Honestidad:** estos cambios quitan pérdidas evitables (costes, ruido en monedas ilíquidas), pero
+no crean ventaja. Si `optimize.py` no encuentra nada que gane también en el tramo de prueba, la
+estrategia no tiene ventaja demostrada y no debe operar con dinero real.
+
 ## Delta: de dónde sale
 - **Binance Futures** (si el servidor tiene acceso): volumen taker oficial de cada vela.
 - **BingX WebSocket** (automático si Binance está bloqueado): cada trade se clasifica
@@ -105,6 +136,8 @@ arranque en demo y, si puedes, sin posiciones abiertas.
 ## Antes de arriesgar dinero
     pip install -r requirements.txt
     python backtest.py --symbols BTCUSDT,ETHUSDT,SOLUSDT --days 30
+    python optimize.py --top 30 --days 90 --tf 5m      # ajusta en el 60% y prueba en el 40% no visto
+Usa el mismo marco (`--tf`) que `TIMEFRAME` en Railway, y ≥30 monedas: con 12 operaciones no se concluye nada.
 Compara 1m, 3m y 5m con y sin filtro (usa precios de Binance, no de BingX).
 También desde Telegram con `/backtest`. Si la media en R es negativa, no actives órdenes.
 

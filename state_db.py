@@ -20,10 +20,13 @@ class State:
         self.conn, self.warning = None, ""
         try:
             self._connect()
+        except sqlite3.OperationalError:
+            raise           # bloqueada, disco lleno...: NO es corrupción, no se toca el archivo
         except (sqlite3.DatabaseError, ValueError) as e:
             # Base dañada: se conserva una copia y se arranca en pausa (solo salidas).
             log.error("bot.db ilegible: %s", e)
-            self.conn.close()
+            if self.conn is not None:
+                self.conn.close()
             for suffix in ("", "-wal", "-shm"):
                 if os.path.exists(self.path + suffix):
                     os.replace(self.path + suffix, self.path + ".corrupt" + suffix)

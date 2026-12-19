@@ -1,0 +1,19 @@
+Backtest 60 días · BTCUSDT, ETHUSDT, SOLUSDT, XRPUSDT, BNBUSDT, DOGEUSDT, ADAUSDT, AVAXUSDT, LINKUSDT, DOTUSDT, LTCUSDT, BCHUSDT, TRXUSDT, SUIUSDT, NEARUSDT, APTUSDT, ZECUSDT, HYPEUSDT, AAVEUSDT, UNIUSDT · dirección short
+5m sin filtro : 1721 ops · acierto 33% · media +0.03R · total +48.0R · PF 1.04
+    ↳ IC95 -0.07 a +0.13R · mitades +5.6R / +44.0R
+5m con filtro : 554 ops · acierto 34% · media +0.20R · total +110.7R · PF 1.32
+    ↳ IC95 -0.00 a +0.40R · mitades +43.5R / +71.0R
+Lo siguiente parte de SIN filtro (tu FILTRO_TENDENCIA):
+5m filtro + BE: 1762 ops · acierto 25% · media -0.09R · total -164.0R · PF 0.82
+5m sin 5m/15m : 1853 ops · acierto 33% · media +0.00R · total +4.2R · PF 1.00
+5m + R:R 1.5    : 555 ops · acierto 31% · media -0.01R · total -5.4R · PF 0.99
+5m + divergencia: 1697 ops · acierto 33% · media +0.03R · total +48.2R · PF 1.04
+5m + filtro BTC : 971 ops · acierto 36% · media +0.11R · total +105.9R · PF 1.18
+5m + filtro ADX : 1684 ops · acierto 33% · media +0.02R · total +35.3R · PF 1.03
+5m + sin Asia   : 1333 ops · acierto 33% · media +0.00R · total +3.3R · PF 1.00
+5m + trailing 1R: 1787 ops · acierto 42% · media -0.10R · total -176.8R · PF 0.82
+5m + stop ≥0.5% : 1153 ops · acierto 34% · media +0.06R · total +67.1R · PF 1.10
+5m + TODAS      : 93 ops · acierto 45% · media -0.04R · total -3.4R · PF 0.93
+5m tu config    : 1721 ops · acierto 33% · media +0.03R · total +48.0R · PF 1.04
+R = lo arriesgado por operación. Neto de comisión y deslizamiento.
+Si el IC95 incluye el 0, no está demostrado que gane.

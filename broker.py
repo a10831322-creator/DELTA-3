@@ -100,8 +100,9 @@ class Broker:
 
     async def open(self, sym, side, qty, stop):
         """Orden a mercado con stop adjunto. Devuelve texto de estado; lanza si no abre."""
+        held = await self.positions()
         for s in ("SHORT", "LONG"):
-            if (sym, s) in await self.positions():
+            if (sym, s) in held:
                 raise BingXError(f"ya hay posición {s} en {sym}; no la toco")
         lev_side = side if self.hedge else "BOTH"
         await self.request("POST", "/openApi/swap/v2/trade/leverage",
